@@ -1,0 +1,146 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAMESPACE: ${{ github.repository_owner }}
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  # --------------------------------------------------------------------
+  # Lint every Dockerfile in the repo before we spend time building them
+  # --------------------------------------------------------------------
+  lint-dockerfiles:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            dockerfile: cicd/dockerFiles/API/Dockerfile
+          - name: chromadb
+            dockerfile: cicd/dockerFiles/ChromaDB/Dockerfile
+          - name: mongodb
+            dockerfile: cicd/dockerFiles/MongoDB/Dockerfile
+          - name: ingest-api
+            dockerfile: middleware/ingest-API/Dockerfile
+          - name: ask-api
+            dockerfile: middleware/ask-API/Dockerfile
+          - name: customer-app
+            dockerfile: portals/customer-app/Dockerfile
+          - name: admin-app
+            dockerfile: portals/admin-app/Dockerfile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Lint ${{ matrix.name }} Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: ${{ matrix.dockerfile }}
+          # Keep lint informational for now; flip to false once the repo
+          # is clean and you want it to gate merges.
+          no-fail: true
+
+  # --------------------------------------------------------------------
+  # Build (and, on main, push) every image independently
+  # --------------------------------------------------------------------
+  build:
+    needs: lint-dockerfiles
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            context: cicd/dockerFiles/API
+            image: pdf-kb-api
+          - name: chromadb
+            context: cicd/dockerFiles/ChromaDB
+            image: pdf-kb-chromadb
+          - name: mongodb
+            context: cicd/dockerFiles/MongoDB
+            image: pdf-kb-mongodb
+          - name: ingest-api
+            context: middleware/ingest-API
+            image: pdf-kb-ingest-api
+          - name: ask-api
+            context: middleware/ask-API
+            image: pdf-kb-ask-api
+          - name: customer-app
+            context: portals/customer-app
+            image: pdf-kb-customer-app
+          - name: admin-app
+            context: portals/admin-app
+            image: pdf-kb-admin-app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAMESPACE }}/${{ matrix.image }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short
+
+      - name: Build ${{ matrix.name }} image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  # --------------------------------------------------------------------
+  # Sanity-check the React apps build cleanly outside Docker too
+  # (fast feedback without waiting on the full image build)
+  # --------------------------------------------------------------------
+  build-react-portals:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer-app, admin-app]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: portals/${{ matrix.app }}/package.json
+
+      - name: Install dependencies
+        working-directory: portals/${{ matrix.app }}
+        run: npm install
+
+      - name: Build
+        working-directory: portals/${{ matrix.app }}
+        run: npm run build

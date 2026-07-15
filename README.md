@@ -39,9 +39,16 @@ cd ../API && docker compose up -d --build
 
 ### Middleware
 
-`middleware/ingest-API` and `middleware/ask-API` are Flask services
-with their own `Dockerfile` + `requirements.txt`, ready to be built
-the same way as the reference API image:
+`middleware/ingest-API` and `middleware/ask-API` are Flask services,
+each with its own `Dockerfile`, `requirements.txt`, and
+`docker-compose.yml` so they build/run independently:
+
+```bash
+cd middleware/ingest-API && docker compose up -d --build
+cd ../ask-API && docker compose up -d --build
+```
+
+Or with plain `docker build`:
 
 ```bash
 cd middleware/ingest-API && docker build -t pdf-kb/ingest-api .
@@ -59,12 +66,35 @@ cd portals/customer-app && npm install && npm start
 cd portals/admin-app && npm install && npm start
 ```
 
-Or build the production containers:
+Each also has its own `Dockerfile` (multi-stage Node build → nginx
+serve) and `docker-compose.yml` for an independent build/run:
 
 ```bash
-docker build -t pdf-kb/customer-app ./portals/customer-app
-docker build -t pdf-kb/admin-app ./portals/admin-app
+cd portals/customer-app && docker compose up -d --build
+cd ../admin-app && docker compose up -d --build
 ```
+
+The API URLs the portals call are baked in at build time via
+`REACT_APP_ASK_API_URL` (customer-app) and `REACT_APP_INGEST_API_URL`
+(admin-app) — override them as build args or env vars before
+building if your services live somewhere other than `localhost`.
+
+## CI
+
+`.github/workflows/ci.yml` builds every image independently via a
+matrix strategy:
+
+- `lint-dockerfiles` — hadolint on all 7 Dockerfiles (non-blocking by
+  default; flip `no-fail` to `false` once you want it to gate merges).
+- `build` — builds each of the 7 images (`api`, `chromadb`, `mongodb`,
+  `ingest-api`, `ask-api`, `customer-app`, `admin-app`). On pull
+  requests it only builds (no push); on pushes to `main` it also pushes
+  to GitHub Container Registry (`ghcr.io/<owner>/pdf-kb-<name>`) tagged
+  `latest` and the short commit SHA, using the built-in
+  `GITHUB_TOKEN` (no extra secrets needed as long as the repo's Actions
+  package permissions allow it).
+- `build-react-portals` — a fast Node-only build of each React app
+  (outside Docker) for quicker feedback before the full image build.
 
 ## Notes
 

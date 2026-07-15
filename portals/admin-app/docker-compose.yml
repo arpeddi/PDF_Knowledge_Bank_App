@@ -1,0 +1,21 @@
+version: "3.9"
+
+services:
+  admin-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        - REACT_APP_INGEST_API_URL=${REACT_APP_INGEST_API_URL:-http://localhost:5001/ingest}
+    image: pdf-knowledge-bank/admin-app:latest
+    container_name: pdf-kb-admin-app
+    ports:
+      - "3002:80"
+    restart: unless-stopped
+    networks:
+      - pdf-kb-network
+
+networks:
+  pdf-kb-network:
+    external: true
+    name: pdf-kb-network

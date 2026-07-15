@@ -1,0 +1,24 @@
+version: "3.9"
+
+services:
+  ingest-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdf-knowledge-bank/ingest-api:latest
+    container_name: pdf-kb-ingest-api
+    ports:
+      - "5001:5001"
+    environment:
+      - FLASK_ENV=production
+      - MONGO_URI=mongodb://mongodb:27017/pdf_knowledge_bank
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+    restart: unless-stopped
+    networks:
+      - pdf-kb-network
+
+networks:
+  pdf-kb-network:
+    external: true
+    name: pdf-kb-network
