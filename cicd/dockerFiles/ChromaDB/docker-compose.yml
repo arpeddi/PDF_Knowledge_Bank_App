@@ -1,0 +1,25 @@
+version: "3.9"
+
+services:
+  chromadb:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdf-knowledge-bank/chromadb:latest
+    container_name: pdf-kb-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/data
+    restart: unless-stopped
+    networks:
+      - pdf-kb-network
+
+volumes:
+  chroma_data:
+    name: pdf-kb-chroma-data
+
+networks:
+  pdf-kb-network:
+    external: true
+    name: pdf-kb-network

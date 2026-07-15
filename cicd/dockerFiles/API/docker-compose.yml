@@ -1,0 +1,21 @@
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdf-knowledge-bank/api:latest
+    container_name: pdf-kb-api
+    ports:
+      - "5000:5000"
+    environment:
+      - FLASK_ENV=production
+    restart: unless-stopped
+    networks:
+      - pdf-kb-network
+
+networks:
+  pdf-kb-network:
+    external: true
+    name: pdf-kb-network
